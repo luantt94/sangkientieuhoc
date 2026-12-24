@@ -67,9 +67,36 @@ export class VideoAudio {
     this.timer = null
   }
 
+  // Tiếng ồn trắng lọc qua bộ lọc: tiếng phấn viết, tiếng lau bảng
+  noise(at, dur, { freq = 3000, q = 1, gain = 0.1, rate = 0 } = {}) {
+    if (!this.noiseBuf) {
+      const n = this.ctx.sampleRate * 2
+      this.noiseBuf = this.ctx.createBuffer(1, n, this.ctx.sampleRate)
+      const d = this.noiseBuf.getChannelData(0)
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1
+    }
+    const src = this.ctx.createBufferSource()
+    src.buffer = this.noiseBuf
+    const f = this.ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.frequency.value = freq
+    f.Q.value = q
+    const g = this.ctx.createGain()
+    g.gain.setValueAtTime(0, at)
+    g.gain.linearRampToValueAtTime(gain, at + 0.03)
+    // rung nhẹ cho giống nét phấn
+    if (rate) for (let k = 0; k < dur * rate; k++) g.gain.setValueAtTime(gain * (k % 2 ? 0.35 : 1), at + 0.03 + k / rate)
+    g.gain.linearRampToValueAtTime(0, at + dur)
+    src.connect(f).connect(g).connect(this.master)
+    src.start(at, Math.random())
+    src.stop(at + dur + 0.05)
+  }
+
   sfx(kind) {
     const t = this.ctx.currentTime + 0.01
     const g = 0.12
+    if (kind === 'chalk') return this.noise(t, 0.7, { freq: 3800, q: 1.4, gain: 0.05, rate: 14 })
+    if (kind === 'erase') return this.noise(t, 0.6, { freq: 900, q: 0.6, gain: 0.07 })
     if (kind === 'pop') this.note(880, t, 0.12, { type: 'sine', gain: g })
     else if (kind === 'whoosh') this.note(320, t, 0.18, { type: 'sine', gain: g * 0.6 })
     else if (kind === 'tick') this.note(1200, t, 0.06, { type: 'square', gain: g * 0.35 })

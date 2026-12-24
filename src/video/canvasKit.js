@@ -31,8 +31,20 @@ export function shade(hex, amt) {
   return `rgb(${r},${g},${b})`
 }
 
+export const CHALK_FONT = '"Patrick Hand", "Nunito Variable", "Segoe UI", sans-serif'
+let family = FONT
+
+// Tạm đổi kiểu chữ cho các hàm vẽ chữ (ví dụ chữ phấn); trả về hàm khôi phục
+export function swapFamily(f) {
+  const prev = family
+  family = f
+  return () => {
+    family = prev
+  }
+}
+
 export function setFont(ctx, size, weight = 700) {
-  ctx.font = `${weight} ${size}px ${FONT}`
+  ctx.font = `${weight} ${size}px ${family}`
 }
 
 export function rrect(ctx, x, y, w, h, r) {

@@ -1,16 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import '@fontsource/patrick-hand'
 import FractionInput from './FractionInput.jsx'
 import { SCRIPTS, defaultParams, parseParams } from '../video/scripts.js'
 import { buildTimeline, sceneAt, narrationTexts, setStage3D } from '../video/timeline.js'
+import { BOARD_LABEL } from '../video/board.js'
 import { VOICES, synthesize, isVoiceStored } from '../video/tts.js'
 import { VideoPlayer, pickMime } from '../video/player.js'
-import { W, H, FONT } from '../video/canvasKit.js'
+import { W, H, FONT, CHALK_FONT } from '../video/canvasKit.js'
 import { makeQuiz } from '../lib/topics.js'
 
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 const VOICE_OPTS = [...VOICES.map((v) => v.label), 'Tắt']
 const VOICE_RATE = { 'Chậm': 0.85, 'Vừa': 0.95, 'Nhanh': 1.08 }
-const SCENE_LABEL = { model3d: 'Mô hình 3D', intro: 'Mở đầu', bullets: 'Ghi nhớ', figure: 'Hình minh hoạ', steps: 'Ví dụ', question: 'Câu hỏi', outro: 'Kết thúc' }
+const SCENE_LABEL = { model3d: 'Mô hình 3D', intro: 'Mở đầu', bullets: 'Ghi nhớ', figure: 'Hình minh hoạ', steps: 'Ví dụ', outro: 'Kết thúc', ...BOARD_LABEL }
+
+// Hai phong cách video cho mỗi bài học
+const THEMES = {
+  fun: { icon: '🎈', name: 'Hoạt hình vui nhộn', desc: 'Nhiều màu sắc, mô hình 2D/3D. Học lý thuyết → ví dụ → luyện tập.', slug: 'hoat-hinh' },
+  board: { icon: '🧑‍🏫', name: 'Bảng lớp học', desc: 'Cô Cú viết phấn trên bảng đen. Thử thách → cùng giải → ghi nhớ.', slug: 'bang-lop' },
+}
+const THEME_KEYS = Object.keys(THEMES)
+const themeOf = (tl) => tl?.theme || 'fun'
 
 function makeTimeline(topic, profile, info, raw, questions, clips = null) {
   const parsed = parseParams(topic.id, raw)
@@ -19,6 +29,7 @@ function makeTimeline(topic, profile, info, raw, questions, clips = null) {
     tl: buildTimeline({
       topic,
       chapter: topic.chapter,
+      theme: info.theme,
       name: info.name.trim() || 'em',
       avatar: profile?.avatar || '🐱',
       style: info.style,
@@ -49,8 +60,10 @@ export default function VideoStudio({ topic, profile, active }) {
   const canvasRef = useRef(null)
   const playerRef = useRef(null)
   const abortRef = useRef(null)
+  const filesRef = useRef([])
 
   const [info, setInfo] = useState({
+    theme: 'fun',
     name: profile?.name || 'em',
     style: '3D',
     speed: 'Vừa',
@@ -67,8 +80,8 @@ export default function VideoStudio({ topic, profile, active }) {
   const [error, setError] = useState('')
   const [time, setTime] = useState({ t: 0, d: 0 })
   const [playing, setPlaying] = useState(false)
-  const [rec, setRec] = useState(null) // { progress } khi đang ghi
-  const [file, setFile] = useState(null) // { url, ext, size }
+  const [rec, setRec] = useState(null) // { progress, idx, total, theme } khi đang ghi
+  const [files, setFiles] = useState([]) // các video đã tạo: { url, ext, size, theme }
   const [prep, setPrep] = useState(null) // { stage, done, total } khi đang tạo giọng đọc
   const [voiceReady, setVoiceReady] = useState(null) // mô hình giọng đã có sẵn trong máy chưa
   const support = useMemo(() => pickMime(), [])
@@ -90,16 +103,19 @@ export default function VideoStudio({ topic, profile, active }) {
     return () => { live = false }
   }, [voiceId, prep])
 
-  const build = async (overrideQs) => {
-    const qs = overrideQs || questions
-    const res = makeTimeline(topic, profile, info, raw, qs)
+  // Dựng video (kèm giọng đọc nếu bật) rồi nạp vào trình phát. over: { qs, info }
+  const build = async (over = {}) => {
+    const inf = over.info || info
+    const qs = over.qs || questions
+    const res = makeTimeline(topic, profile, inf, raw, qs)
     if (res.error) {
       setError(res.error)
       return false
     }
     setError('')
     let tlNew = res.tl
-    if (voiceId) {
+    const vId = VOICES.find((v) => v.label === inf.voice)?.id || null
+    if (vId) {
       abortRef.current = new AbortController()
       setPrep({ stage: 'start', done: 0, total: 0 })
       try {
@@ -109,15 +125,15 @@ export default function VideoStudio({ topic, profile, active }) {
         )
         const clips = await Promise.race([
           synthesize(narrationTexts(res.tl), {
-            voiceId,
-            rate: VOICE_RATE[info.speed] ?? 1,
+            voiceId: vId,
+            rate: VOICE_RATE[inf.speed] ?? 1,
             audioCtx: playerRef.current.ensureAudio().ctx,
             onProgress: (p) => !signal.aborted && setPrep(p),
             signal,
           }),
           aborted,
         ])
-        tlNew = makeTimeline(topic, profile, info, raw, qs, clips).tl
+        tlNew = makeTimeline(topic, profile, inf, raw, qs, clips).tl
       } catch (e) {
         if (e.name === 'AbortError') {
           setPrep(null)
@@ -130,10 +146,6 @@ export default function VideoStudio({ topic, profile, active }) {
     }
     setTl(tlNew)
     setDirty(false)
-    if (file) {
-      URL.revokeObjectURL(file.url)
-      setFile(null)
-    }
     playerRef.current?.load(tlNew)
     return true
   }
@@ -146,7 +158,7 @@ export default function VideoStudio({ topic, profile, active }) {
     })
     playerRef.current = player
     if (initialTl.current) player.load(initialTl.current)
-    document.fonts?.load(`800 40px ${FONT}`).finally(() => player.draw())
+    Promise.all([document.fonts?.load(`800 40px ${FONT}`), document.fonts?.load(`400 40px ${CHALK_FONT}`)]).finally(() => player.draw())
     // nạp three.js để vẽ mô hình 3D thật (không có WebGL thì vẫn dùng hình 2D)
     import('../video/three3d.js')
       .then((m) => {
@@ -154,42 +166,61 @@ export default function VideoStudio({ topic, profile, active }) {
         player.draw()
       })
       .catch((e) => console.warn('Không bật được 3D:', e))
-    return () => player.destroy()
+    const list = filesRef.current
+    return () => {
+      player.destroy()
+      list.forEach((f) => URL.revokeObjectURL(f.url))
+    }
   }, [])
 
   useEffect(() => {
     if (!active) playerRef.current?.pause()
   }, [active])
 
-  useEffect(() => () => file && URL.revokeObjectURL(file.url), [file])
-
   const togglePlay = () => (playing ? playerRef.current.pause() : playerRef.current.play())
 
-  const download = async () => {
+  const switchTheme = (theme) => {
+    if (theme === info.theme) return
+    const next = { ...info, theme }
+    setInfo(next)
+    build({ info: next })
+  }
+
+  const fileName = (theme, ext) => `bai-giang-${topic.id}-${THEMES[theme].slug}.${ext}`
+
+  // Ghi một hoặc cả hai phong cách video rồi tải về
+  const download = async (both = false) => {
     if (!tl) return
-    // nếu thông tin đã đổi thì tạo lại video trước; thông tin sai thì dừng
-    if (needsBuild && !(await build())) return
-    setFile(null)
-    abortRef.current = new AbortController()
-    setRec({ progress: 0 })
-    try {
-      const res = await playerRef.current.record({
-        onProgress: (p) => setRec({ progress: p }),
-        signal: abortRef.current.signal,
-      })
-      if (res) {
-        const url = URL.createObjectURL(res.blob)
-        setFile({ url, ext: res.ext, size: res.blob.size })
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `bai-giang-${topic.id}.${res.ext}`
-        a.click()
+    const list = both ? [info.theme, ...THEME_KEYS.filter((k) => k !== info.theme)] : [info.theme]
+    for (let i = 0; i < list.length; i++) {
+      const theme = list[i]
+      const ready = themeOf(playerRef.current.tl) === theme && !needsBuild
+      // thông tin đã đổi hoặc cần phong cách khác thì dựng lại; thông tin sai thì dừng
+      if (!ready && !(await build({ info: { ...info, theme } }))) break
+      abortRef.current = new AbortController()
+      setRec({ progress: 0, idx: i, total: list.length, theme })
+      let res = null
+      try {
+        res = await playerRef.current.record({
+          onProgress: (p) => setRec((r) => r && { ...r, progress: p }),
+          signal: abortRef.current.signal,
+        })
+      } catch (e) {
+        setError(e.message)
       }
-    } catch (e) {
-      setError(e.message)
-    } finally {
       setRec(null)
+      if (!res) break
+      const url = URL.createObjectURL(res.blob)
+      const f = { url, ext: res.ext, size: res.blob.size, theme }
+      filesRef.current.push(f)
+      setFiles((x) => [...x.filter((o) => o.theme !== theme), f])
+      const a = document.createElement('a')
+      a.href = url
+      a.download = fileName(theme, res.ext)
+      a.click()
     }
+    // trả bản xem trước về phong cách đang chọn
+    if (themeOf(playerRef.current.tl) !== info.theme) await build()
   }
 
   const scene = tl ? sceneAt(tl, time.t) : null
@@ -200,18 +231,33 @@ export default function VideoStudio({ topic, profile, active }) {
     <div className="studio">
       <div className="studio-form card">
         <h3>🎬 Thông tin cho video</h3>
-        <p className="studio-hint">Nhập thông tin rồi bấm <b>Tạo video</b>. Đổi thông tin bất kỳ lúc nào rồi tạo lại.</p>
+        <p className="studio-hint">Mỗi bài có <b>2 phong cách video</b>. Chọn phong cách, nhập thông tin rồi bấm <b>Tạo video</b>.</p>
+
+        <div className="field">
+          <span>Phong cách video</span>
+          <div className="theme-cards">
+            {THEME_KEYS.map((k) => (
+              <button key={k} type="button" disabled={busy} className={`theme-card ${info.theme === k ? 'on' : ''} theme-${k}`} onClick={() => switchTheme(k)}>
+                <span className="theme-icon">{THEMES[k].icon}</span>
+                <b>{THEMES[k].name}</b>
+                <small>{THEMES[k].desc}</small>
+              </button>
+            ))}
+          </div>
+        </div>
 
         <label className="field">
           <span>Tên học sinh</span>
           <input value={info.name} maxLength={20} disabled={busy} onChange={(e) => setI('name', e.target.value)} />
         </label>
 
-        <div className="field">
-          <span>Kiểu hình</span>
-          <Segmented value={info.style} options={['2D', '3D']} disabled={busy} onChange={(v) => setI('style', v)} />
-          <small>{info.style === '3D' ? 'Mô hình 3D thật (Three.js): khối xoay, ánh sáng, bóng đổ – có thêm cảnh Mô hình 3D' : 'Hình phẳng, nét vẽ đơn giản'}</small>
-        </div>
+        {info.theme === 'fun' && (
+          <div className="field">
+            <span>Kiểu hình</span>
+            <Segmented value={info.style} options={['2D', '3D']} disabled={busy} onChange={(v) => setI('style', v)} />
+            <small>{info.style === '3D' ? 'Mô hình 3D thật (Three.js): khối xoay, ánh sáng, bóng đổ – có thêm cảnh Mô hình 3D' : 'Hình phẳng, nét vẽ đơn giản'}</small>
+          </div>
+        )}
 
         <div className="field-group">
           <div className="field-group-title">✏️ Số liệu cho ví dụ</div>
@@ -265,7 +311,7 @@ export default function VideoStudio({ topic, profile, active }) {
 
         <div className="studio-actions">
           <button className="btn primary big full" disabled={busy} onClick={() => build()}>
-            {!needsBuild ? '🔄 Tạo lại video' : dirty ? '✨ Cập nhật video' : '🎬 Tạo video có giọng đọc'}
+            {!needsBuild ? '🔄 Tạo lại video' : dirty ? '✨ Cập nhật video' : voiceId ? '🎬 Tạo video có giọng đọc' : '🎬 Tạo video'}
           </button>
           {info.count > 0 && (
             <button
@@ -274,7 +320,7 @@ export default function VideoStudio({ topic, profile, active }) {
               onClick={() => {
                 const qs = makeQuiz([topic], 3)
                 setQuestions(qs)
-                build(qs)
+                build({ qs })
               }}
             >
               🎲 Đổi câu hỏi thực hành
@@ -337,7 +383,7 @@ export default function VideoStudio({ topic, profile, active }) {
                 className={scene === s ? 'on' : ''}
                 onClick={() => playerRef.current.seek(s.start + 0.01)}
               >
-                {s.type === 'question' ? `Câu ${s.idx + 1}` : SCENE_LABEL[s.type]}
+                {s.type.endsWith('question') ? `Câu ${s.idx + 1}` : SCENE_LABEL[s.type]}
               </button>
             ))}
           </div>
@@ -346,22 +392,31 @@ export default function VideoStudio({ topic, profile, active }) {
         <div className="download-box card">
           {rec ? (
             <>
-              <div className="dl-title">⏺ Đang ghi video… {Math.round(rec.progress * 100)}%</div>
+              <div className="dl-title">
+                ⏺ Đang ghi video{rec.total > 1 ? ` ${rec.idx + 1}/${rec.total}` : ''} – {THEMES[rec.theme].name}… {Math.round(rec.progress * 100)}%
+              </div>
               <div className="progress"><div className="progress-bar" style={{ width: `${rec.progress * 100}%` }} /></div>
               <p className="studio-hint">Video được ghi theo thời gian thực ({fmtTime(time.d)}). Vui lòng <b>giữ nguyên tab này</b> cho đến khi xong.</p>
               <button className="btn" onClick={() => abortRef.current?.abort()}>✕ Huỷ</button>
             </>
           ) : (
             <>
-              <button className="btn primary big full" disabled={!tl || !support} onClick={download}>
-                ⬇️ Tải video về máy {support ? `(.${support.ext})` : ''}
+              <button className="btn primary big full" disabled={!tl || !support || busy} onClick={() => download(false)}>
+                ⬇️ Tải video “{THEMES[info.theme].name}” {support ? `(.${support.ext})` : ''}
+              </button>
+              <button className="btn full" disabled={!tl || !support || busy} onClick={() => download(true)}>
+                📦 Tải cả 2 video (2 phong cách)
               </button>
               {!support && <p className="studio-error">Trình duyệt này không hỗ trợ ghi video. Hãy dùng Chrome hoặc Edge bản mới.</p>}
-              {file && (
-                <p className="studio-hint">
-                  ✅ Đã tạo xong ({(file.size / 1024 / 1024).toFixed(1)} MB).{' '}
-                  <a href={file.url} download={`bai-giang-${topic.id}.${file.ext}`}>Bấm vào đây nếu máy chưa tự tải về</a>.
-                </p>
+              {files.length > 0 && (
+                <ul className="file-list">
+                  {files.map((f) => (
+                    <li key={f.url}>
+                      ✅ {THEMES[f.theme].icon} {THEMES[f.theme].name} ({(f.size / 1024 / 1024).toFixed(1)} MB) –{' '}
+                      <a href={f.url} download={fileName(f.theme, f.ext)}>tải lại</a>
+                    </li>
+                  ))}
+                </ul>
               )}
               <p className="studio-note">
                 {tl?.voiced ? 'Video có giọng đọc, phụ đề, nhạc nền và hiệu ứng âm thanh.' : 'Video có phụ đề, nhạc nền và hiệu ứng âm thanh.'}

@@ -21,7 +21,8 @@ npm run build    # xuất bản tĩnh ra thư mục dist/
 - `src/lessons/theory.jsx` — phần lý thuyết từng chủ đề (ghi nhớ, hình minh hoạ, ví dụ); `blocks.jsx` là các khối trình bày
 - `src/components/figures.jsx` — bộ hình SVG: bảng hàng–lớp, tia số, đặt tính, sơ đồ đoạn thẳng, phân số, góc, hình học…
 - `src/components/LessonPage.jsx` — trang bài học 3 tab: Lý thuyết / Luyện tập / Video
-- `src/components/VideoStudio.jsx` — tạo video bài giảng: nhập thông tin, xem trước, tải về (.mp4 hoặc .webm)
+- `src/components/VideoStudio.jsx` — tạo video bài giảng theo 2 phong cách (Hoạt hình vui nhộn / Bảng lớp học): nhập thông tin, xem trước, tải về một hoặc cả 2 video (.mp4 hoặc .webm)
+- `src/video/board.js` — phong cách "Bảng lớp học": bảng đen, chữ phấn viết dần (font Patrick Hand), cô Cú dạy theo thứ tự thử thách → cùng giải → quan sát → ghi nhớ → luyện tập → dặn dò
 - `src/video/scripts.js` — kịch bản video từng chủ đề (số liệu ví dụ người dùng nhập được, các bước giải)
 - `src/video/timeline.js` — dựng các cảnh: mở đầu → ghi nhớ → hình minh hoạ → ví dụ → câu hỏi thực hành → kết thúc
 - `src/video/figures.js`, `canvasKit.js` — vẽ hình 2D/3D trên Canvas; `audio.js` — nhạc nền, hiệu ứng, giọng đọc; `player.js` — phát và ghi video

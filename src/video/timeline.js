@@ -5,6 +5,7 @@ import {
 import { drawFigure } from './figures.js'
 import { SCRIPTS } from './scripts.js'
 import { modelSpec } from './models.js'
+import { buildBoardTimeline, renderBoardFrame } from './board.js'
 
 // Sân khấu three.js (nạp sau, khi trình duyệt hỗ trợ WebGL). Chưa có thì dùng hình 2D thay thế.
 let stage3d = null
@@ -22,6 +23,7 @@ const resolve = (v, p) => (typeof v === 'function' ? v(p) : v)
 // opts: { topic, chapter, name, avatar, style, speed, thinkSec, music, values, questions, clips? }
 // clips: Map câu đọc -> AudioBuffer (giọng đọc). Cảnh sẽ kéo dài cho vừa lời đọc.
 export function buildTimeline(opts) {
+  if (opts.theme === 'board') return buildBoardTimeline(opts)
   const { topic, chapter, values, questions } = opts
   const sc = SCRIPTS[topic.id]
   const k = SPEED[opts.speed] ?? 1
@@ -439,6 +441,7 @@ export function sceneAt(tl, t) {
 }
 
 export function renderFrame(ctx, tl, t) {
+  if (tl.theme === 'board') return renderBoardFrame(ctx, tl, t)
   t = clamp(t, 0, tl.duration - 0.001)
   const s = sceneAt(tl, t)
   const lt = t - s.start
