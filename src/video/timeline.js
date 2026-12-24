@@ -12,49 +12,91 @@ const LETTERS = ['A', 'B', 'C', 'D']
 
 const resolve = (v, p) => (typeof v === 'function' ? v(p) : v)
 
-// opts: { topic, chapter, name, avatar, style, speed, thinkSec, music, values, questions }
+// opts: { topic, chapter, name, avatar, style, speed, thinkSec, music, values, questions, clips? }
+// clips: Map câu đọc -> AudioBuffer (giọng đọc). Cảnh sẽ kéo dài cho vừa lời đọc.
 export function buildTimeline(opts) {
   const { topic, chapter, values, questions } = opts
   const sc = SCRIPTS[topic.id]
   const k = SPEED[opts.speed] ?? 1
   const S = { is3d: opts.style === '3D', color: chapter.color }
+  const clips = opts.clips || null
+  const vd = (txt) => clips?.get(txt)?.duration ?? 0
   const scenes = []
-  const add = (s) => scenes.push(s)
+  const add = (s) => {
+    s.say = s.say || []
+    scenes.push(s)
+  }
+  // lời đọc: { at (giây tính từ đầu cảnh), text }
+  const line = (text, at) => ({ at, text })
 
-  add({ type: 'intro', dur: 5.5 * k, part: 'Mở đầu', caption: `Chào ${opts.name}! Hôm nay mình cùng học bài: ${topic.title}.` })
-  add({ type: 'section', dur: 2.6 * k, num: 1, label: 'Lý thuyết', part: 'Lý thuyết', caption: 'Phần 1: Lý thuyết – em hãy ghi nhớ nhé!' })
-  add({ type: 'bullets', dur: (1.5 + sc.bullets.length * 3.6 + 1.5) * k, bullets: sc.bullets, part: 'Lý thuyết', caption: 'Ghi nhớ' })
-  add({ type: 'figure', dur: 10 * k, fig: sc.figure(values), title: resolve(sc.figCaption, values) || '', part: 'Lý thuyết', caption: 'Em hãy quan sát hình thật kĩ nhé! 👀' })
+  const hello = `Chào ${opts.name}! Hôm nay mình cùng học bài: ${topic.title}.`
+  add({ type: 'intro', dur: Math.max(5.5 * k, 1 + vd(hello) + 0.8), part: 'Mở đầu', caption: hello, say: [line(hello, 1)] })
+
+  const section = (num, label, part, caption, speech) =>
+    add({ type: 'section', dur: Math.max(2.6 * k, 0.4 + vd(speech) + 0.5), num, label, part, caption, say: [line(speech, 0.4)] })
+
+  // các dòng hiện lần lượt (ghi nhớ / các bước giải): mỗi dòng đủ thời gian để đọc
+  const slots = (items, base) => {
+    let cur = 1.5 * k
+    const at = items.map((it) => {
+      const a = cur
+      cur += Math.max(base * k, vd(it) + 0.7)
+      return a
+    })
+    return { at, end: cur }
+  }
+
+  section(1, 'Lý thuyết', 'Lý thuyết', 'Phần 1: Lý thuyết – em hãy ghi nhớ nhé!', 'Phần một: Lý thuyết. Em hãy ghi nhớ nhé!')
+  const B = slots(sc.bullets, 3.6)
+  add({ type: 'bullets', dur: B.end + 1.5 * k, bullets: sc.bullets, at: B.at, part: 'Lý thuyết', caption: 'Ghi nhớ', say: sc.bullets.map((b, i) => line(b, B.at[i])) })
+
+  const figTitle = resolve(sc.figCaption, values) || ''
+  const look = `${figTitle ? figTitle + '. ' : ''}Em hãy quan sát hình thật kĩ nhé!`
+  add({ type: 'figure', dur: Math.max(10 * k, 0.6 + vd(look) + 3), fig: sc.figure(values), title: figTitle, part: 'Lý thuyết', caption: 'Em hãy quan sát hình thật kĩ nhé! 👀', say: [line(look, 0.6)] })
+
   const lines = sc.steps(values)
-  add({ type: 'section', dur: 2.6 * k, num: 2, label: 'Ví dụ', part: 'Ví dụ', caption: `Phần 2: Cùng làm ví dụ với số của ${opts.name}!` })
-  add({ type: 'steps', dur: (1.5 + lines.length * 3 + 2.5) * k, lines, part: 'Ví dụ', caption: 'Làm từng bước nhé!' })
+  section(2, 'Ví dụ', 'Ví dụ', `Phần 2: Cùng làm ví dụ với số của ${opts.name}!`, `Phần hai: Cùng làm ví dụ với số của ${opts.name}!`)
+  const L = slots(lines, 3)
+  add({ type: 'steps', dur: L.end + 2.5 * k, lines, at: L.at, part: 'Ví dụ', caption: 'Làm từng bước nhé!', say: lines.map((l, i) => line(l, L.at[i])) })
+
   if (questions.length) {
-    add({ type: 'section', dur: 2.6 * k, num: 3, label: 'Thực hành', part: 'Thực hành', caption: 'Phần 3: Thực hành – em tự làm rồi xem đáp án nhé!' })
+    section(3, 'Thực hành', 'Thực hành', 'Phần 3: Thực hành – em tự làm rồi xem đáp án nhé!', 'Phần ba: Thực hành. Em tự làm rồi xem đáp án nhé!')
     questions.forEach((q, i) => {
-      const read = 4 * k
-      const think = opts.thinkSec
-      const reveal = (q.explain ? 7 : 5) * k
-      add({ type: 'question', dur: read + think + reveal, read, think, q, idx: i, total: questions.length, part: 'Thực hành', caption: '' })
+      const ask = `Câu ${i + 1}. ${q.text}${q.type === 'choice' ? ' ' + q.choices.map((c, j) => `${LETTERS[j]}: ${c}`).join('; ') + '.' : ''}`
+      const go = 'Em hãy tự làm ra giấy nhé!'
+      const ans = `Đáp án là: ${answerText(q)}.${q.explain ? ' ' + q.explain : ''}`
+      const read = Math.max(4 * k, 0.3 + vd(ask) + 0.6)
+      const think = Math.max(opts.thinkSec, vd(go) + 3.5)
+      const reveal = Math.max((q.explain ? 7 : 5) * k, 0.5 + vd(ans) + 1.2)
+      add({
+        type: 'question', dur: read + think + reveal, read, think, q, idx: i, total: questions.length, part: 'Thực hành', caption: '',
+        say: [line(ask, 0.3), line(go, read + 0.1), line(ans, read + think + 0.5)],
+      })
     })
   }
-  add({ type: 'outro', dur: 5.5 * k, part: 'Kết thúc', caption: `Giỏi lắm ${opts.name}! Hãy làm phiếu bài tập để luyện thêm nhé!` })
+  const bye = `Giỏi lắm ${opts.name}! Hãy làm phiếu bài tập để luyện thêm nhé!`
+  add({ type: 'outro', dur: Math.max(5.5 * k, 1.2 + vd(bye) + 1), part: 'Kết thúc', caption: bye, say: [line(bye, 1.2)] })
 
   let t = 0
   const events = []
   for (const s of scenes) {
     s.start = t
     events.push({ at: t + 0.05, kind: 'whoosh' })
-    if (s.type === 'bullets') s.bullets.forEach((_, i) => events.push({ at: t + (1.5 + i * 3.6) * k, kind: 'pop' }))
-    if (s.type === 'steps') s.lines.forEach((_, i) => events.push({ at: t + (1.5 + i * 3) * k, kind: 'pop' }))
+    if (s.type === 'bullets' || s.type === 'steps') s.at.forEach((a) => events.push({ at: t + a, kind: 'pop' }))
     if (s.type === 'question') {
-      for (let c = 1; c <= Math.min(3, s.think); c++) events.push({ at: t + s.read + s.think - c, kind: 'tick' })
+      for (let c = 1; c <= Math.min(3, Math.floor(s.think)); c++) events.push({ at: t + s.read + s.think - c, kind: 'tick' })
       events.push({ at: t + s.read + s.think, kind: 'ding' })
     }
     if (s.type === 'outro') events.push({ at: t + 0.6, kind: 'fanfare' })
+    for (const v of s.say) events.push({ at: t + v.at, kind: 'voice', text: v.text, buf: clips?.get(v.text) || null })
     t += s.dur
   }
-  return { scenes, duration: t, events, S, opts, music: opts.music }
+  events.sort((a, b) => a.at - b.at)
+  return { scenes, duration: t, events, S, opts, music: opts.music, voiced: !!clips }
 }
+
+// Các câu cần đọc trong video (để tạo giọng đọc trước)
+export const narrationTexts = (tl) => [...new Set(tl.events.filter((e) => e.kind === 'voice').map((e) => e.text))]
 
 // ---------- Nền, tiêu đề, phụ đề ----------
 const rnd = (i) => {
@@ -175,8 +217,7 @@ function sceneSection(ctx, tl, s, lt) {
 }
 
 function sceneBullets(ctx, tl, s, lt) {
-  const { S, opts } = tl
-  const k = SPEED[opts.speed] ?? 1
+  const { S } = tl
   text(ctx, S, '📌 Ghi nhớ', 90, 128, { size: 42, align: 'left', depth: 4, alpha: seg(lt, 0, 0.5) })
   let size = 32
   const maxW = 1000
@@ -187,11 +228,11 @@ function sceneBullets(ctx, tl, s, lt) {
   }
   let y = 175
   s.bullets.forEach((b, i) => {
-    const t0 = (1.5 + i * 3.6) * k
+    const t0 = s.at[i]
     const a = easeBack(seg(lt, t0, t0 + 0.6))
     if (a <= 0) return
     const hgt = heights[i]
-    const active = lt >= t0 && (i === s.bullets.length - 1 || lt < (1.5 + (i + 1) * 3.6) * k)
+    const active = lt >= t0 && (i === s.bullets.length - 1 || lt < s.at[i + 1])
     ctx.save()
     ctx.globalAlpha = clamp(a)
     ctx.translate((1 - a) * -120, 0)
@@ -213,12 +254,11 @@ function sceneFigure(ctx, tl, s, lt) {
 
 function sceneSteps(ctx, tl, s, lt) {
   const { S, opts } = tl
-  const k = SPEED[opts.speed] ?? 1
   text(ctx, S, `✏️ Ví dụ với số của ${opts.name}`, 90, 128, { size: 40, align: 'left', depth: 4, alpha: seg(lt, 0, 0.5) })
   const size = 32
   const maxW = 1040
   const hs = s.lines.map((l) => layoutRich(ctx, l, maxW, size, 700).height + 26)
-  const shown = s.lines.filter((_, i) => lt >= (1.5 + i * 3) * k).length
+  const shown = s.at.filter((a) => lt >= a).length
   // cuộn lên khi nhiều dòng
   const top = 172
   const avail = 440
@@ -228,13 +268,13 @@ function sceneSteps(ctx, tl, s, lt) {
   let prevTotal = 0
   for (let i = 0; i < shown - 1; i++) prevTotal += hs[i] + 12
   const prevScroll = Math.max(0, prevTotal - avail)
-  const st = shown ? easeInOut(seg(lt, (1.5 + (shown - 1) * 3) * k, (1.5 + (shown - 1) * 3) * k + 0.5)) : 0
+  const st = shown ? easeInOut(seg(lt, s.at[shown - 1], s.at[shown - 1] + 0.5)) : 0
   const scroll = lerp(prevScroll, targetScroll, st)
   ctx.save()
   ctx.beginPath(); ctx.rect(0, top - 6, W, avail + 16); ctx.clip()
   let y = top - scroll
   s.lines.forEach((l, i) => {
-    const t0 = (1.5 + i * 3) * k
+    const t0 = s.at[i]
     const a = easeOut(seg(lt, t0, t0 + 0.5))
     if (a <= 0) return
     const last = i === s.lines.length - 1

@@ -24,7 +24,8 @@ npm run build    # xuất bản tĩnh ra thư mục dist/
 - `src/components/VideoStudio.jsx` — tạo video bài giảng: nhập thông tin, xem trước, tải về (.mp4 hoặc .webm)
 - `src/video/scripts.js` — kịch bản video từng chủ đề (số liệu ví dụ người dùng nhập được, các bước giải)
 - `src/video/timeline.js` — dựng các cảnh: mở đầu → ghi nhớ → hình minh hoạ → ví dụ → câu hỏi thực hành → kết thúc
-- `src/video/figures.js`, `canvasKit.js` — vẽ hình 2D/3D trên Canvas; `audio.js` — nhạc nền, hiệu ứng; `player.js` — phát và ghi video
+- `src/video/figures.js`, `canvasKit.js` — vẽ hình 2D/3D trên Canvas; `audio.js` — nhạc nền, hiệu ứng, giọng đọc; `player.js` — phát và ghi video
+- `src/video/tts.js` — giọng đọc tiếng Việt chạy trong trình duyệt (Piper + onnxruntime-web). Lần đầu tải mô hình giọng (~60 MB) từ Hugging Face, sau đó lưu trong trình duyệt; chuyển ký hiệu toán (×, :, phân số, đơn vị…) thành lời đọc
 - `src/components/Worksheet.jsx` — phiếu bài tập: tất cả câu hỏi trên một trang, nộp bài để chấm
 
 Mỗi câu hỏi là một object: `{ type: 'input' | 'choice', text, answer, choices?, explain?, visual? }`.

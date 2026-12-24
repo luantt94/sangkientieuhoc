@@ -53,7 +53,12 @@ export class VideoPlayer {
     if (this.t >= this.tl.duration - 0.05) this.t = 0
     const audio = this.ensureAudio()
     await audio.resume()
+    audio.musicGain.gain.value = this.tl.voiced ? 0.035 : 0.07
     if (this.tl.music) audio.startMusic()
+    // đang ở giữa một câu đọc (sau khi tua) thì đọc tiếp từ chỗ đó
+    for (const e of this.tl.events) {
+      if (e.kind === 'voice' && e.buf && e.at < this.t && this.t < e.at + e.buf.duration) audio.voice(e.buf, this.t - e.at)
+    }
     this.playing = true
     this.onState?.('playing')
     this.t0 = performance.now() - this.t * 1000
@@ -61,7 +66,12 @@ export class VideoPlayer {
       if (!this.playing) return
       const prev = this.t
       this.t = (performance.now() - this.t0) / 1000
-      for (const e of this.tl.events) if (e.at > prev && e.at <= this.t) audio.sfx(e.kind)
+      for (const e of this.tl.events) {
+        if (e.at > prev && e.at <= this.t) {
+          if (e.kind === 'voice') audio.voice(e.buf, this.t - e.at)
+          else audio.sfx(e.kind)
+        }
+      }
       if (this.t >= this.tl.duration) {
         this.t = this.tl.duration
         this.draw()
@@ -81,6 +91,7 @@ export class VideoPlayer {
     this.playing = false
     cancelAnimationFrame(this.raf)
     this.audio?.stopMusic()
+    this.audio?.stopVoice()
     this.onState?.('paused')
   }
 

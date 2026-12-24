@@ -402,6 +402,9 @@ button:disabled { cursor: default; }
 }
 .big-play:hover { transform: translate(-50%, -50%) scale(1.06); }
 .stale-note { position: absolute; left: 12px; right: 12px; bottom: 12px; line-height: 1.4; background: #fff8e1; border-radius: 12px; padding: 8px 12px; font-size: .9rem; text-align: center; }
+.prep-overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(43,45,66,.45); line-height: 1.4; }
+.prep-box { background: #fff; border-radius: 18px; padding: 18px 22px; width: min(420px, 86%); display: grid; gap: 12px; justify-items: center; box-shadow: var(--shadow); }
+.prep-box .progress { width: 100%; }
 .player-bar { display: flex; align-items: center; gap: 10px; background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: 6px 12px 6px 6px; }
 .player-bar input[type=range] { flex: 1; accent-color: var(--c, var(--primary)); }
 .player-bar .time { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--muted); font-size: .9rem; }

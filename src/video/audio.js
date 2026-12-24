@@ -19,6 +19,10 @@ export class VideoAudio {
     this.musicGain = this.ctx.createGain()
     this.musicGain.gain.value = 0.07
     this.musicGain.connect(this.master)
+    this.voiceGain = this.ctx.createGain()
+    this.voiceGain.gain.value = 1.25
+    this.voiceGain.connect(this.master)
+    this.voices = new Set()
     this.timer = null
     this.nextTime = 0
     this.step = 0
@@ -73,7 +77,26 @@ export class VideoAudio {
     else if (kind === 'fanfare') [523, 659, 784, 1047].forEach((f, i) => this.note(f, t + i * 0.13, 0.35, { type: 'triangle', gain: g * 1.5 }))
   }
 
+  // Phát một câu đọc (có thể bắt đầu giữa chừng khi tua)
+  voice(buf, offset = 0) {
+    if (!buf || offset >= buf.duration) return
+    const src = this.ctx.createBufferSource()
+    src.buffer = buf
+    src.connect(this.voiceGain)
+    src.onended = () => this.voices.delete(src)
+    src.start(this.ctx.currentTime + 0.01, offset)
+    this.voices.add(src)
+  }
+
+  stopVoice() {
+    for (const src of this.voices) {
+      try { src.stop() } catch { /* đã dừng */ }
+    }
+    this.voices.clear()
+  }
+
   close() {
+    this.stopVoice()
     this.stopMusic()
     this.ctx.close()
   }

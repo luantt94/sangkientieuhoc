@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import FractionInput from './FractionInput.jsx'
 import { SCRIPTS, defaultParams, parseParams } from '../video/scripts.js'
-import { buildTimeline, sceneAt } from '../video/timeline.js'
+import { buildTimeline, sceneAt, narrationTexts } from '../video/timeline.js'
+import { VOICES, synthesize, isVoiceStored } from '../video/tts.js'
 import { VideoPlayer, pickMime } from '../video/player.js'
 import { W, H, FONT } from '../video/canvasKit.js'
 import { makeQuiz } from '../lib/topics.js'
 
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+const VOICE_OPTS = [...VOICES.map((v) => v.label), 'Tắt']
+const VOICE_RATE = { 'Chậm': 0.85, 'Vừa': 0.95, 'Nhanh': 1.08 }
 const SCENE_LABEL = { intro: 'Mở đầu', bullets: 'Ghi nhớ', figure: 'Hình minh hoạ', steps: 'Ví dụ', question: 'Câu hỏi', outro: 'Kết thúc' }
 
-function makeTimeline(topic, profile, info, raw, questions) {
+function makeTimeline(topic, profile, info, raw, questions, clips = null) {
   const parsed = parseParams(topic.id, raw)
   if (parsed.error) return { error: parsed.error }
   return {
@@ -24,6 +27,7 @@ function makeTimeline(topic, profile, info, raw, questions) {
       music: info.music,
       values: parsed.values,
       questions: questions.slice(0, info.count),
+      clips,
     }),
   }
 }
@@ -53,6 +57,7 @@ export default function VideoStudio({ topic, profile, active }) {
     count: 2,
     thinkSec: 8,
     music: true,
+    voice: VOICE_OPTS[0],
   })
   const [raw, setRaw] = useState(() => defaultParams(topic.id))
   const [questions, setQuestions] = useState(() => makeQuiz([topic], 3))
@@ -64,6 +69,8 @@ export default function VideoStudio({ topic, profile, active }) {
   const [playing, setPlaying] = useState(false)
   const [rec, setRec] = useState(null) // { progress } khi đang ghi
   const [file, setFile] = useState(null) // { url, ext, size }
+  const [prep, setPrep] = useState(null) // { stage, done, total } khi đang tạo giọng đọc
+  const [voiceReady, setVoiceReady] = useState(null) // mô hình giọng đã có sẵn trong máy chưa
   const support = useMemo(() => pickMime(), [])
 
   const setI = (k, v) => {
@@ -75,20 +82,59 @@ export default function VideoStudio({ topic, profile, active }) {
     setDirty(true)
   }
 
-  const build = (overrideQs) => {
-    const res = makeTimeline(topic, profile, info, raw, overrideQs || questions)
+  const voiceId = VOICES.find((v) => v.label === info.voice)?.id || null
+
+  useEffect(() => {
+    let live = true
+    if (voiceId) isVoiceStored(voiceId).then((ok) => live && setVoiceReady(ok))
+    return () => { live = false }
+  }, [voiceId, prep])
+
+  const build = async (overrideQs) => {
+    const qs = overrideQs || questions
+    const res = makeTimeline(topic, profile, info, raw, qs)
     if (res.error) {
       setError(res.error)
       return false
     }
     setError('')
-    setTl(res.tl)
+    let tlNew = res.tl
+    if (voiceId) {
+      abortRef.current = new AbortController()
+      setPrep({ stage: 'start', done: 0, total: 0 })
+      try {
+        const signal = abortRef.current.signal
+        const aborted = new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(new DOMException('Đã huỷ', 'AbortError'))),
+        )
+        const clips = await Promise.race([
+          synthesize(narrationTexts(res.tl), {
+            voiceId,
+            rate: VOICE_RATE[info.speed] ?? 1,
+            audioCtx: playerRef.current.ensureAudio().ctx,
+            onProgress: (p) => !signal.aborted && setPrep(p),
+            signal,
+          }),
+          aborted,
+        ])
+        tlNew = makeTimeline(topic, profile, info, raw, qs, clips).tl
+      } catch (e) {
+        if (e.name === 'AbortError') {
+          setPrep(null)
+          return false
+        }
+        setError(`Chưa tạo được giọng đọc (${e.message}). Video tạm thời chưa có giọng – hãy kiểm tra mạng rồi bấm tạo lại.`)
+      } finally {
+        setPrep(null)
+      }
+    }
+    setTl(tlNew)
     setDirty(false)
     if (file) {
       URL.revokeObjectURL(file.url)
       setFile(null)
     }
-    playerRef.current?.load(res.tl)
+    playerRef.current?.load(tlNew)
     return true
   }
 
@@ -115,7 +161,7 @@ export default function VideoStudio({ topic, profile, active }) {
   const download = async () => {
     if (!tl) return
     // nếu thông tin đã đổi thì tạo lại video trước; thông tin sai thì dừng
-    if (dirty && !build()) return
+    if (needsBuild && !(await build())) return
     setFile(null)
     abortRef.current = new AbortController()
     setRec({ progress: 0 })
@@ -140,7 +186,8 @@ export default function VideoStudio({ topic, profile, active }) {
   }
 
   const scene = tl ? sceneAt(tl, time.t) : null
-  const busy = !!rec
+  const busy = !!rec || !!prep
+  const needsBuild = dirty || (!!voiceId && !!tl && !tl.voiced)
 
   return (
     <div className="studio">
@@ -196,6 +243,12 @@ export default function VideoStudio({ topic, profile, active }) {
           <span>Tốc độ</span>
           <Segmented value={info.speed} options={['Chậm', 'Vừa', 'Nhanh']} disabled={busy} onChange={(v) => setI('speed', v)} />
         </div>
+        <div className="field">
+          <span>Giọng đọc</span>
+          <Segmented value={info.voice} options={VOICE_OPTS} disabled={busy} onChange={(v) => setI('voice', v)} />
+          {voiceId && voiceReady === false && <small>Lần đầu cần tải giọng đọc (~60 MB, cần mạng). Các lần sau dùng ngay.</small>}
+          {voiceId && voiceReady && <small>Giọng đọc đã có sẵn trong máy.</small>}
+        </div>
         <label className="check-field">
           <input type="checkbox" checked={info.music} disabled={busy} onChange={(e) => setI('music', e.target.checked)} />
           Nhạc nền vui nhộn
@@ -205,7 +258,7 @@ export default function VideoStudio({ topic, profile, active }) {
 
         <div className="studio-actions">
           <button className="btn primary big full" disabled={busy} onClick={() => build()}>
-            {tl && !dirty ? '🔄 Tạo lại video' : dirty && tl ? '✨ Cập nhật video' : '🎬 Tạo video'}
+            {!needsBuild ? '🔄 Tạo lại video' : dirty ? '✨ Cập nhật video' : '🎬 Tạo video có giọng đọc'}
           </button>
           {info.count > 0 && (
             <button
@@ -224,12 +277,33 @@ export default function VideoStudio({ topic, profile, active }) {
       </div>
 
       <div className="studio-preview">
-        <div className={`screen ${dirty && !busy ? 'stale' : ''}`}>
+        <div className={`screen ${needsBuild && !busy ? 'stale' : ''}`}>
           <canvas ref={canvasRef} width={W} height={H} onClick={() => !busy && togglePlay()} />
           {!playing && !busy && tl && (
             <button className="big-play" onClick={togglePlay} aria-label="Phát">▶</button>
           )}
-          {dirty && !busy && <div className="stale-note">Thông tin đã thay đổi – bấm <b>Cập nhật video</b></div>}
+          {needsBuild && !busy && (
+            <div className="stale-note">
+              {dirty ? <>Thông tin đã thay đổi – bấm <b>Cập nhật video</b></> : <>Bản xem trước chưa có giọng – bấm <b>Tạo video có giọng đọc</b></>}
+            </div>
+          )}
+          {prep && (
+            <div className="prep-overlay">
+              <div className="prep-box">
+                <div className="dl-title">
+                  {prep.stage === 'download'
+                    ? `⬇️ Đang tải giọng đọc… ${prep.total ? Math.round((prep.done / prep.total) * 100) : 0}%`
+                    : prep.stage === 'speak'
+                      ? `🗣️ Đang tạo giọng đọc… ${prep.done}/${prep.total} câu`
+                      : '⏳ Đang chuẩn bị giọng đọc…'}
+                </div>
+                <div className="progress">
+                  <div className="progress-bar" style={{ width: `${prep.total ? (prep.done / prep.total) * 100 : 5}%` }} />
+                </div>
+                <button className="btn" onClick={() => abortRef.current?.abort()}>✕ Huỷ</button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="player-bar">
@@ -263,7 +337,7 @@ export default function VideoStudio({ topic, profile, active }) {
         )}
 
         <div className="download-box card">
-          {busy ? (
+          {rec ? (
             <>
               <div className="dl-title">⏺ Đang ghi video… {Math.round(rec.progress * 100)}%</div>
               <div className="progress"><div className="progress-bar" style={{ width: `${rec.progress * 100}%` }} /></div>
@@ -282,7 +356,9 @@ export default function VideoStudio({ topic, profile, active }) {
                   <a href={file.url} download={`bai-giang-${topic.id}.${file.ext}`}>Bấm vào đây nếu máy chưa tự tải về</a>.
                 </p>
               )}
-              <p className="studio-note">Video có phụ đề, nhạc nền và hiệu ứng âm thanh (chưa có giọng đọc).</p>
+              <p className="studio-note">
+                {tl?.voiced ? 'Video có giọng đọc, phụ đề, nhạc nền và hiệu ứng âm thanh.' : 'Video có phụ đề, nhạc nền và hiệu ứng âm thanh.'}
+              </p>
             </>
           )}
         </div>
