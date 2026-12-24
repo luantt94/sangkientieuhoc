@@ -12,7 +12,7 @@ export const shuffle = (arr) => {
 }
 
 // Định dạng số kiểu Việt Nam: 1 234 567
-export const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+export const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')
 
 export const gcd = (a, b) => (b === 0 ? Math.abs(a) : gcd(b, a % b))
 export const lcm = (a, b) => (a / gcd(a, b)) * b
@@ -64,4 +64,14 @@ export const checkAnswer = (q, given) => {
     return a[0] * b[1] === b[0] * a[1]
   }
   return normalize(given) === normalize(q.answer)
+}
+
+// Đáp án để hiển thị (phân số dạng đứng)
+export const answerText = (q) => (q.answerType === 'fraction' && q.answer.includes('/') ? `[[${q.answer}]]` : q.answer)
+
+// Chuyển giá trị ô nhập phân số thành câu trả lời để chấm ("5/" → "5")
+export const fractionValue = (v) => {
+  const [n = '', d = ''] = String(v || '').split('/')
+  if (n === '') return ''
+  return d === '' ? n : `${n}/${d}`
 }

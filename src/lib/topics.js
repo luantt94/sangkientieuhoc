@@ -7,6 +7,22 @@ import {
 } from './utils.js'
 import { docSo } from './docSo.js'
 
+// Lời giải cộng/trừ phân số: quy đồng rồi tính
+const addSteps = (a, b, op) => {
+  const calc = op === '+' ? (x, y) => x + y : (x, y) => x - y
+  if (a[1] === b[1]) {
+    const r = [calc(a[0], b[0]), a[1]]
+    const s = simplify(r)
+    return `Cùng mẫu số, giữ nguyên mẫu: ${F(...a)} ${op} ${F(...b)} = ${F(...r)}` + (s[1] !== r[1] ? ` = ${F(...s)}.` : '.')
+  }
+  const d = lcm(a[1], b[1])
+  const x = a[0] * (d / a[1])
+  const y = b[0] * (d / b[1])
+  const r = [calc(x, y), d]
+  const s = simplify(r)
+  return `Quy đồng mẫu số: ${F(x, d)} ${op} ${F(y, d)} = ${F(...r)}` + (s[1] !== r[1] ? ` = ${F(...s)}.` : '.')
+}
+
 const F = (n, d) => (d === 1 ? String(n) : `[[${n}/${d}]]`)
 const fracQ = (text, [n, d], explain, simplest = true) => {
   const [sn, sd] = simplify([n, d])
@@ -584,7 +600,7 @@ export const CHAPTERS = [
           const a = randFrac(9)
           const b = Math.random() < 0.5 ? [rand(1, 9), a[1]] : randFrac(9)
           const res = [a[0] * b[1] + b[0] * a[1], a[1] * b[1]]
-          return fracQ(`Tính: ${F(...a)} + ${F(...b)} = ? (viết dạng tối giản)`, res, `Kết quả: ${F(...simplify(res))}.`)
+          return fracQ(`Tính: ${F(...a)} + ${F(...b)} = ? (viết dạng tối giản)`, res, addSteps(a, b, '+'))
         },
       },
       {
@@ -597,7 +613,7 @@ export const CHAPTERS = [
           if (a[0] * b[1] < b[0] * a[1]) [a, b] = [b, a]
           const res = [a[0] * b[1] - b[0] * a[1], a[1] * b[1]]
           if (res[0] === 0) return this.gen()
-          return fracQ(`Tính: ${F(...a)} − ${F(...b)} = ? (viết dạng tối giản)`, res, `Kết quả: ${F(...simplify(res))}.`)
+          return fracQ(`Tính: ${F(...a)} − ${F(...b)} = ? (viết dạng tối giản)`, res, addSteps(a, b, '−'))
         },
       },
       {
