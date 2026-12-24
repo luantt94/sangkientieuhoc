@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import FractionInput from './FractionInput.jsx'
 import { SCRIPTS, defaultParams, parseParams } from '../video/scripts.js'
-import { buildTimeline, sceneAt, narrationTexts } from '../video/timeline.js'
+import { buildTimeline, sceneAt, narrationTexts, setStage3D } from '../video/timeline.js'
 import { VOICES, synthesize, isVoiceStored } from '../video/tts.js'
 import { VideoPlayer, pickMime } from '../video/player.js'
 import { W, H, FONT } from '../video/canvasKit.js'
@@ -10,7 +10,7 @@ import { makeQuiz } from '../lib/topics.js'
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 const VOICE_OPTS = [...VOICES.map((v) => v.label), 'Tắt']
 const VOICE_RATE = { 'Chậm': 0.85, 'Vừa': 0.95, 'Nhanh': 1.08 }
-const SCENE_LABEL = { intro: 'Mở đầu', bullets: 'Ghi nhớ', figure: 'Hình minh hoạ', steps: 'Ví dụ', question: 'Câu hỏi', outro: 'Kết thúc' }
+const SCENE_LABEL = { model3d: 'Mô hình 3D', intro: 'Mở đầu', bullets: 'Ghi nhớ', figure: 'Hình minh hoạ', steps: 'Ví dụ', question: 'Câu hỏi', outro: 'Kết thúc' }
 
 function makeTimeline(topic, profile, info, raw, questions, clips = null) {
   const parsed = parseParams(topic.id, raw)
@@ -147,6 +147,13 @@ export default function VideoStudio({ topic, profile, active }) {
     playerRef.current = player
     if (initialTl.current) player.load(initialTl.current)
     document.fonts?.load(`800 40px ${FONT}`).finally(() => player.draw())
+    // nạp three.js để vẽ mô hình 3D thật (không có WebGL thì vẫn dùng hình 2D)
+    import('../video/three3d.js')
+      .then((m) => {
+        setStage3D(m.getStage())
+        player.draw()
+      })
+      .catch((e) => console.warn('Không bật được 3D:', e))
     return () => player.destroy()
   }, [])
 
@@ -203,7 +210,7 @@ export default function VideoStudio({ topic, profile, active }) {
         <div className="field">
           <span>Kiểu hình</span>
           <Segmented value={info.style} options={['2D', '3D']} disabled={busy} onChange={(v) => setI('style', v)} />
-          <small>{info.style === '3D' ? 'Hình khối nổi, có bóng đổ và chiều sâu' : 'Hình phẳng, nét vẽ đơn giản'}</small>
+          <small>{info.style === '3D' ? 'Mô hình 3D thật (Three.js): khối xoay, ánh sáng, bóng đổ – có thêm cảnh Mô hình 3D' : 'Hình phẳng, nét vẽ đơn giản'}</small>
         </div>
 
         <div className="field-group">

@@ -25,6 +25,7 @@ npm run build    # xuất bản tĩnh ra thư mục dist/
 - `src/video/scripts.js` — kịch bản video từng chủ đề (số liệu ví dụ người dùng nhập được, các bước giải)
 - `src/video/timeline.js` — dựng các cảnh: mở đầu → ghi nhớ → hình minh hoạ → ví dụ → câu hỏi thực hành → kết thúc
 - `src/video/figures.js`, `canvasKit.js` — vẽ hình 2D/3D trên Canvas; `audio.js` — nhạc nền, hiệu ứng, giọng đọc; `player.js` — phát và ghi video
+- `src/video/three3d.js` — cảnh 3D thật bằng three.js (nạp khi cần): nền khối bay, mô hình 3D cho từng bài (bàn tính, biểu đồ cột, bánh phân số, nhóm bi, ô vuông, đồng hồ, góc, hình học, bậc thang đơn vị), sao 3D khi kết thúc; máy yếu tự giảm chất lượng. `models.js` chọn mô hình cho từng bài
 - `src/video/tts.js` — giọng đọc tiếng Việt chạy trong trình duyệt (Piper + onnxruntime-web). Lần đầu tải mô hình giọng (~60 MB) từ Hugging Face, sau đó lưu trong trình duyệt; chuyển ký hiệu toán (×, :, phân số, đơn vị…) thành lời đọc
 - `src/components/Worksheet.jsx` — phiếu bài tập: tất cả câu hỏi trên một trang, nộp bài để chấm
 

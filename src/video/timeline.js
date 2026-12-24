@@ -4,6 +4,13 @@ import {
 } from './canvasKit.js'
 import { drawFigure } from './figures.js'
 import { SCRIPTS } from './scripts.js'
+import { modelSpec } from './models.js'
+
+// Sân khấu three.js (nạp sau, khi trình duyệt hỗ trợ WebGL). Chưa có thì dùng hình 2D thay thế.
+let stage3d = null
+export const setStage3D = (st) => {
+  stage3d = st
+}
 import { answerText } from '../lib/utils.js'
 
 const SPEED = { 'Chậm': 1.3, 'Vừa': 1, 'Nhanh': 0.78 }
@@ -52,7 +59,13 @@ export function buildTimeline(opts) {
 
   const figTitle = resolve(sc.figCaption, values) || ''
   const look = `${figTitle ? figTitle + '. ' : ''}Em hãy quan sát hình thật kĩ nhé!`
-  add({ type: 'figure', dur: Math.max(10 * k, 0.6 + vd(look) + 3), fig: sc.figure(values), title: figTitle, part: 'Lý thuyết', caption: 'Em hãy quan sát hình thật kĩ nhé! 👀', say: [line(look, 0.6)] })
+  const fig = sc.figure(values)
+  add({ type: 'figure', dur: Math.max(10 * k, 0.6 + vd(look) + 3), fig, title: figTitle, part: 'Lý thuyết', caption: 'Em hãy quan sát hình thật kĩ nhé! 👀', say: [line(look, 0.6)] })
+  if (S.is3d) {
+    const model = modelSpec(fig)
+    const talk = `Cùng xem mô hình 3D nhé! ${model.speech}`
+    add({ type: 'model3d', dur: Math.max(9 * k, 0.8 + vd(talk) + 2.5), model, fig, title: model.title, part: 'Mô hình 3D', caption: `🧊 ${model.speech}`, say: [line(talk, 0.8)] })
+  }
 
   const lines = sc.steps(values)
   section(2, 'Ví dụ', 'Ví dụ', `Phần 2: Cùng làm ví dụ với số của ${opts.name}!`, `Phần hai: Cùng làm ví dụ với số của ${opts.name}!`)
@@ -104,12 +117,23 @@ const rnd = (i) => {
   return x - Math.floor(x)
 }
 
-function background(ctx, t, S) {
+function background(ctx, t, S, tl, s, lt) {
   const g = ctx.createLinearGradient(0, 0, W, H)
   g.addColorStop(0, shade(S.color, 0.86))
   g.addColorStop(1, '#fdf8ef')
   ctx.fillStyle = g
   ctx.fillRect(0, 0, W, H)
+  if (S.is3d && stage3d) {
+    try {
+      const t0 = performance.now()
+      ctx.drawImage(stage3d.render(tl, s, t, lt), 0, 0, W, H)
+      stage3d.report?.(performance.now() - t0)
+      return
+    } catch (e) {
+      console.error(e)
+      stage3d = null
+    }
+  }
   if (S.is3d) {
     // sàn ô lưới phối cảnh
     ctx.save()
@@ -372,9 +396,17 @@ function sceneQuestion(ctx, tl, s, lt) {
   s.caption = revealed ? 'Em làm đúng chưa? 🎉' : lt >= s.read ? 'Em hãy tự làm ra giấy nhé!' : 'Đọc kĩ đề bài nào…'
 }
 
+function sceneModel(ctx, tl, s, lt) {
+  const { S } = tl
+  drawRich(ctx, s.title, W / 2, 96, 1100, { size: 34, weight: 800, align: 'center', alpha: seg(lt, 0, 0.5) })
+  // không có WebGL: dùng lại hình 2D
+  if (!stage3d) drawFigure(ctx, s.fig, seg(lt, 0.6, s.dur - 1.8), { x: 80, y: 165, w: W - 160, h: 440 }, S)
+}
+
 function sceneOutro(ctx, tl, s, lt) {
   const { S, opts } = tl
-  for (let i = 0; i < 40; i++) {
+  const real3d = S.is3d && stage3d
+  for (let i = 0; i < (real3d ? 0 : 40); i++) {
     const x = rnd(i) * W
     const y = ((lt * (120 + rnd(i + 3) * 160) + rnd(i + 5) * H) % (H + 40)) - 20
     ctx.save()
@@ -384,7 +416,7 @@ function sceneOutro(ctx, tl, s, lt) {
     ctx.fillRect(-7, -4, 14, 8)
     ctx.restore()
   }
-  ;[0, 1, 2].forEach((i) => {
+  ;(real3d ? [] : [0, 1, 2]).forEach((i) => {
     const a = easeBack(seg(lt, 0.4 + i * 0.3, 1 + i * 0.3))
     if (a <= 0) return
     ctx.save()
@@ -398,7 +430,7 @@ function sceneOutro(ctx, tl, s, lt) {
   text(ctx, S, 'Hãy làm phiếu bài tập trên web để luyện thêm nhé!', W / 2, 540, { size: 30, color: '#6b7090', weight: 700, alpha: seg(lt, 2.4, 3) })
 }
 
-const DRAW = { intro: sceneIntro, section: sceneSection, bullets: sceneBullets, figure: sceneFigure, steps: sceneSteps, question: sceneQuestion, outro: sceneOutro }
+const DRAW = { model3d: sceneModel, intro: sceneIntro, section: sceneSection, bullets: sceneBullets, figure: sceneFigure, steps: sceneSteps, question: sceneQuestion, outro: sceneOutro }
 
 export function sceneAt(tl, t) {
   let s = tl.scenes[0]
@@ -412,7 +444,7 @@ export function renderFrame(ctx, tl, t) {
   const lt = t - s.start
   ctx.save()
   ctx.clearRect(0, 0, W, H)
-  background(ctx, t, tl.S)
+  background(ctx, t, tl.S, tl, s, lt)
   // hiệu ứng chuyển cảnh: mờ dần ở đầu và cuối cảnh
   const fade = Math.min(seg(lt, 0, 0.35), 1 - seg(lt, s.dur - 0.25, s.dur))
   ctx.save()
